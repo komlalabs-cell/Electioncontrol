@@ -1,4 +1,4 @@
-const ver = "cc-3.1.1";
+const ver = "cc-3.2.0";
 self.oninstall = (e) =>
   e.waitUntil(
     caches
@@ -9,6 +9,7 @@ self.oninstall = (e) =>
           "/app.js",
           "/app.css",
           "/logo.svg",
+          "/valley.webp",
           "/manifest.webmanifest",
         ]),
       )

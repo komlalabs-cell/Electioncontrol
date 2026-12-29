@@ -132,7 +132,7 @@ export function view(d, u) {
   }
   if (u.role === "Supervisor") {
     out.money = [];
-    out.files = out.files.filter((f) => f.chat || f.kind === "Site");
+    out.files = out.files.filter((f) => f.chat || f.kind === "Site" || f.kind==="Voice");
     out.audit = [];
   }
   if (u.role === "Candidate")
@@ -169,10 +169,17 @@ export function apply(d, u, x) {
       ? x.gps
       : null;
   check(u.role !== "Candidate");
+  let photo=x.photo||""
+  check(!photo||typeof photo==="string"&&/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(photo)&&photo.length<400000,"Use a smaller image")
   switch (type) {
+    case "profile":check(a);d.profile={name:str(x.name),title:str(x.title),body:str(x.body,500),about:str(x.about,1500),photo:photo||d.profile?.photo||""};break
+    case "note":check(own);v.log??=[];v.log.push({at,by:u.id,text:str(x.notes,1000)});break
+    case "signin":break
+
     case "notice": {
       check(a);
-      let video = opt(x.video);
+      let video = opt(x.video),social=opt(x.social,500)
+      check(!social||/^https:\/\/www\.(instagram\.com\/(p|reel)\/|facebook\.com\/)[a-zA-Z0-9_/?&=.-]+$/.test(social),"Use a public Instagram post or Facebook video URL");
       check(!video || /^[\w-]{11}$/.test(video), "Use a YouTube video ID");
       d.notices ??= [];
       d.notices.unshift({
@@ -180,7 +187,7 @@ export function apply(d, u, x) {
         title: str(x.title, 100),
         body: str(x.body, 1800),
         at,
-        video,
+        video,photo,social,
       });
       break;
     }
@@ -219,13 +226,13 @@ export function apply(d, u, x) {
       check((s || (agent && x.agent === u.id)) && who);
       check(/^\d{4}-\d\d-\d\d$/.test(x.day) && /^\d\d:\d\d$/.test(x.time));
       d.visits.push({
-        id: "VIS-" + (101 + d.visits.length),
+        id: x.visitId && /^VIS-[a-f0-9]{12}$/.test(x.visitId) && !d.visits.some(v=>v.id===x.visitId)?x.visitId:"VIS-" + (101 + d.visits.length),
         site: str(x.site),
         agent: x.agent,
         day: x.day,
         time: x.time,
         task: opt(x.task, 800),
-        status: agent ? "Proposed" : "Scheduled",
+        status: "Scheduled",
       });
       break;
     case "schedule":
@@ -314,8 +321,8 @@ export function apply(d, u, x) {
     case "file":
       check(own || x.chat);
       check(/^[a-f0-9-]{36}$/.test(id) && !d.files.some((z) => z.id === id));
-      check(x.chat || ["Site", "Receipt", "Payment"].includes(x.kind));
-      check(!s || a || x.kind === "Site" || x.chat);
+      check(x.chat || ["Site", "Receipt", "Payment","Voice"].includes(x.kind));
+      check(!s || a || x.kind === "Voice" || x.kind === "Site" || x.chat);
       d.files.unshift({
         id,
         agent: x.chat ? u.id : v.agent,
@@ -337,6 +344,7 @@ export function apply(d, u, x) {
       check(false);
   }
   d.audit.unshift({
+    op:opt(x.op),
     at,
     by: u.id,
     type,

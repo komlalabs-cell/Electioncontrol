@@ -1,3 +1,4 @@
+import {landing} from "./home.js";
 import "@fontsource-variable/dm-sans/index.css";
 import "leaflet/dist/leaflet.css";
 import "./style.css";
@@ -344,8 +345,26 @@ async function request(x, key = secret) {
     );
   return x.type === "read" ? r.blob() : r.json();
 }
+let queue=[],queueId="",sending=false
+async function drain(){
+ if(!secret||pending||sending||!navigator.onLine)return
+ sending=true
+ try{
+ while(queue.length){
+ let op=queue[0],r=await request(op)
+ queue.shift();await media(queueId,queue)
+ d=r.d
+ }
+ if(!modal.open&&!document.querySelector('form input:focus,form textarea:focus'))render()
+ }catch(e){notify("Sync paused · "+e.message)}
+ finally{sending=false}
+}
+window.addEventListener("online",drain)
+setInterval(async()=>{if(!secret||document.hidden||queue.length||sending||pending||modal.open||!["Overview","Calendar","Visits"].includes(page))return
+try{let r=await request({type:"sync"});if(!pending&&!modal.open&&!queue.length&&["Overview","Calendar","Visits"].includes(page)&&JSON.stringify(r.d)!==JSON.stringify(d)){d=r.d;render()}}catch{}},60000)
+setInterval(()=>{if(queue.length)drain()},30000)
 async function save(x, b) {
-  if (pending) throw Error("Please wait for the previous change");
+  if (pending||sending) throw Error("Please wait for the previous change");
   pending = true;
   let code;
   try {
@@ -358,9 +377,19 @@ async function save(x, b) {
       d = view(demo, u);
     } else {
       if (b) x.data = (await dataURL(b)).split(",")[1];
-      let r = await request(x);
-      d = r.d;
-      code = r.code;
+      let eligible=['file','note','visit','money','start','finish','chat'].includes(x.type)
+      x.op=uid()
+      if(x.type==='visit')x.visitId='VIS-'+uid().replaceAll('-','').slice(0,12)
+      try{
+       if(eligible&&(queue.length||!navigator.onLine))throw new TypeError('Offline')
+       let r=await request(x);d=r.d;code=r.code
+      }catch(e){
+       if(!eligible||!(e instanceof TypeError))throw e
+       let next=structuredClone(d);apply(next,u,x)
+       if(b)await media(x.id,b)
+       await media(queueId,[...queue,x]);queue.push(x);d=next
+       modal.close();render();notify('Queued on device · reconnect to sync');return
+      }
     }
     modal.close();
     render();
@@ -413,7 +442,7 @@ function head(t, sub = "", actions = "") {
 }
 const newVisit = () =>
   sup() || agent()
-    ? btn("newVisit", agent() ? "Propose visit" : "New visit", "Plus", "hot")
+    ? btn("newVisit", agent() ? "Schedule visit" : "New visit", "Plus", "hot")
     : "";
 const capture = () =>
   !read() ? btn("capture", "Capture", "Capture", "primary") : "";
@@ -464,6 +493,12 @@ function reports(rows) {
   );
 }
 const dayOf = (n) => new Date(n + 19800000).toISOString().slice(0, 10);
+function activity(){
+ if(!admin()&&!read())return ''
+ return '<br>'+card("Staff activity",table(['Staff','Last sign-in','Last recorded action','On-site minutes today'],d.staff.map(z=>{
+ let events=d.audit.filter(r=>r.by===z.id),login=events.find(e=>e.type==='signin'),last=events[0]
+ return tr('',z.id,[esc(z.name),login?dt(login.at):'—',last?esc(last.type+' · '+dt(last.at)):'—',Math.floor(d.visits.filter(v=>v.agent===z.id&&v.start&&v.day===today()).reduce((a,v)=>a+Math.max(0,(v.end||Date.now())-v.start),0)/60000)])
+ }))+ '<p>Recorded events only. Gaps do not establish inactivity. Duration includes open visits.</p>')}
 function overview() {
   let rows = d.visits
       .filter((z) => z.day === today())
@@ -554,11 +589,16 @@ function drawMap() {
   map = L.map("map", { scrollWheelZoom: false, attributionControl: true });
   map.attributionControl.setPrefix(false);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    attribution:
+    referrerPolicy:"strict-origin-when-cross-origin",crossOrigin:true,attribution:
       '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(map);
   let tilesOK = false;
-  map.eachLayer((layer) => layer.on("tileload", () => (tilesOK = true)));
+  map.eachLayer(layer=>layer.on("tileload",({tile})=>{
+ let c=document.createElement("canvas");c.width=c.height=32;let ctx=c.getContext("2d")
+ try{ctx.drawImage(tile,0,0,32,32);let a=ctx.getImageData(0,0,32,32).data;let yellow=0;for(let i=0;i<a.length;i+=4)if(a[i]>215&&a[i+1]>210&&a[i+2]<85)yellow++;if(yellow>5){tile.style.visibility="hidden";return}}catch{}
+ tilesOK=true
+ }))
+ $("#map").insertAdjacentHTML("afterend",'<details><summary style="cursor:pointer;margin-top:12px">Open site coordinates in Maps</summary>'+points.map(v=>'<a class=entry target=_blank rel=noreferrer href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent((v.gps||v.coords).slice(0,2).join(','))+'">'+esc(v.site)+'</a>').join('')+'</details>')
   let target = map;
   setTimeout(() => {
     if (target === map && !tilesOK) {
@@ -722,7 +762,7 @@ function detail(id) {
         : "") +
       (!read() ? btn("capture", "Capture", "Capture", "", id) : "") +
       (fin() || agent() ? btn("expense", "Expense", "Plus", "", id) : "") +
-      "</div><h3>Evidence</h3>" +
+      (!read()?btn('note','Note','FileText','',id)+btn('voice','Voice','Mic','',id):'')+'</div>'+ (v.log||[]).map(z=>line(z.by+' · '+dt(z.at),z.text)).join('')+"<h3>Evidence</h3>" +
       (d.files
         .filter((z) => z.visit === id)
         .map(fileRow)
@@ -981,18 +1021,18 @@ function render() {
     btn("go", "Public portal", "Home", "plain", "Home") +
     "<br>" +
     btn("go", "Education quiz", "Quiz", "plain", "Quiz") +
-    "<br>V3.1.1 · Komla Labs</footer></aside><main><header><div class=row>" +
+    "<br>V3.2.0 · Komla Labs</footer></aside><main><header><div class=row>" +
     btn("menu", "", "Menu", "mobile") +
     "<strong class=desktop>Constituency Connect &nbsp; / &nbsp; " +
     page +
     "</strong><strong class=mobile>Connect</strong>" +
     tag(secret ? "Private" : "Local demo") +
     "</div><div class=row>" +
-    btn("sync", "", "RefreshCw", "plain desktop") +
+    (admin()?btn("storage","","Settings","plain"):"")+btn("sync",queue.length?String(queue.length):"", "RefreshCw", queue.length?"plain":"plain desktop") +
     btn("account", u.role, "UserRound") +
-    "</div></header><div class=body>" +
+    "</div></header><div class=body>" +(queue.length?'<div class=notice>'+queue.length+' changes awaiting sync. Keep this session open or sign back in to retry.</div>':'')+
     {
-      Overview: overview,
+      Overview: ()=>overview()+activity(),
       Visits: () => visits(),
       Calendar: () => visits(true),
       Finance: finance,
@@ -1006,7 +1046,7 @@ function render() {
     (secret
       ? "Private workspace · Refresh for latest records"
       : "Demo · Data stays in this browser · Use sample details only") +
-    " · v3.1.1</div></div></main><div class=bottom>" +
+    " · v3.2.0</div></div></main><div class=bottom>" +
     [
       "Overview",
       "Visits",
@@ -1269,7 +1309,7 @@ async function attachment(b) {
 }
 async function openFile(id, source = false) {
   let f = d.files.find((z) => z.id === id),
-    b = secret
+    b = secret&&!queue.some(x=>x.id===id)
       ? await request({ type: "read", id, source })
       : await media(source ? id + "-source" : id);
   if (!b) throw Error("File unavailable");
@@ -1297,7 +1337,7 @@ async function openFile(id, source = false) {
       '">Download</a>',
   );
 }
-async function record() {
+async function record(visitId) {
   stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   let mic = stream;
   rec = new MediaRecorder(mic);
@@ -1308,7 +1348,7 @@ async function record() {
   local.onstop = () => {
     mic.getTracks().forEach((t) => t.stop());
     if (send)
-      attachment(new Blob(chunks, { type: local.mimeType })).catch(error);
+      (visitId?save({type:'file',visit:visitId,id:uid(),mime:local.mimeType.split(';')[0],kind:'Voice'},new Blob(chunks,{type:local.mimeType})):attachment(new Blob(chunks, { type: local.mimeType }))).catch(error);
   };
   local.start();
   modal.innerHTML =
@@ -1392,6 +1432,7 @@ function csv(ledger) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
+const photoField='<label>Cover photo<input type=file accept="image/*" id=cover></label>'
 async function act(a, id) {
   switch (a) {
     case "go":
@@ -1406,7 +1447,7 @@ async function act(a, id) {
       form(
         secret ? "Publish public notice" : "Create demo notice",
         "notice",
-        field("Headline", "title", "text", "", "required maxlength=100") +
+        photoField+field("Instagram post or Facebook video URL","social","url","","")+field("Headline", "title", "text", "", "required maxlength=100") +
           area("Update", "body") +
           field(
             "YouTube video ID · optional",
@@ -1435,6 +1476,7 @@ async function act(a, id) {
           '"><p>Demo posts remain on this device.</p>',
       );
       break;
+    case "storage":popup("Evidence storage",'<p>'+(!secret?'Local demo · This browser only':d.drive?'Drive configured · check archive status below':'Private storage · Drive not configured')+'</p><p>Owner setup in Vercel → Settings → Environment Variables. Use GOOGLE_DRIVE_FOLDER_ID, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REFRESH_TOKEN. Redeploy after changes. Never paste credentials into a post.</p><p>Signed-in uploads go to private storage first. Drive receives stamped copies. Retry missing archives below.</p>'+d.files.filter(f=>!f.chat).map(f=>line(f.visit+" · "+f.kind,f.driveId?"Archived":"Not archived")+(d.drive&&!f.driveId?btn("archive","Archive now","RefreshCw","",f.id):"")).join(''));break
     case "menu":
       menu();
       break;
@@ -1444,12 +1486,15 @@ async function act(a, id) {
     case "account":
       account();
       break;
+    case "profile":{let p=d.profile||{};form('Candidate profile','profile',field('Name','name','text',p.name)+field('Hero headline','title','text',p.title)+field('Message','body','text',p.body)+area('Biography, work and career','about')+photoField,'Save profile');$('#modal textarea').value=p.about||'';break}
+    case "note":form('Visit note','note',area('Progress or task update'),'Save note',id);break
+    case "voice":await record(id);break
     case "login":
       form(
         "Private workspace",
         "login",
-        field("Staff or owner access key", "key", "password") +
-          "<p>Session ends when you reload or sign out.</p>",
+        field("Staff email or phone · optional","contact","text","","")+field("Staff or owner access key", "key", "password") +
+          "<p>Session ends on reload. Activity and sign-in times are logged. Location only with permission.</p><a href=/#Ops>Explore local demo</a>",
         "Sign in",
       );
       break;
@@ -1477,7 +1522,9 @@ async function act(a, id) {
       };
       go("Overview");
       break;
+    case "archive":await save({type:"archive",id});break
     case "sync":
+      if(queue.length){modal.close();await drain();break}
       if (secret) d = (await request({ type: "sync" })).d;
       else demo = JSON.parse(localStorage.ccDemo || "null") || demo;
       modal.close();
@@ -1537,7 +1584,7 @@ async function act(a, id) {
           field("Date (IST)", "day", "date", date) +
           field("Time (IST)", "time", "time", "10:00") +
           area("Instructions", "task"),
-        agent() ? "Propose visit" : "Schedule visit",
+        agent() ? "Schedule visit" : "Schedule visit",
       );
       break;
     }
@@ -1577,8 +1624,8 @@ async function act(a, id) {
       await shoot();
       break;
     case "savePhoto":
-      if (!secret) await media(captureData.id + "-source", original);
-      else captureData.original = (await dataURL(original)).split(",")[1];
+      if(!secret||!navigator.onLine)await media(captureData.id + "-source", original);
+      if(secret) captureData.original = (await dataURL(original)).split(",")[1];
       await save(captureData, photo);
       break;
     case "source":
@@ -1651,12 +1698,16 @@ document.addEventListener("submit", async (e) => {
   let bt = el.querySelector("button:not([type=button])");
   bt.disabled = true;
   try {
+    if(type==="note")x.visit=id
+    let picture=$('#cover')?.files[0]
+    if(picture){let img=await createImageBitmap(picture),c=document.createElement('canvas'),k=Math.min(1,960/Math.max(img.width,img.height));c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);x.photo=c.toDataURL('image/jpeg',.72)}
     if (type === "login") {
-      let r = await request({ type: "sync" }, x.key.trim());
+      let r = await request({ type: "signin",contact:x.contact }, x.key.trim());
       secret = x.key.trim();
       u = r.user;
       d = r.d;
-      go("Overview");
+      queueId='pending-v1-'+u.id;queue=await media(queueId)||[]
+      go("Overview");drain();
       return;
     }
     if (["start", "finish"].includes(type)) {
@@ -1706,46 +1757,14 @@ function updates() {
       secret
         ? "Published notices are visible to everyone."
         : "Preview changes in the public portal on this device.",
-      btn("qr", "QR code") + btn("notice", "New notice", "Plus", "hot"),
+      btn("profile","Edit profile","UserRound")+btn("qr", "QR code") + btn("notice", "New notice", "Plus", "hot"),
     ) + postList(d.notices, true)
   );
 }
-async function publicPage() {
-  let notices = demo.notices || [];
-  function paint() {
-    root.innerHTML =
-      '<div class="reading body">' +
-      head(
-        "Constituency Connect",
-        "Manipur · Community information",
-        '<a class=btn href="/">Staff access</a>',
-      ) +
-      '<div class=banner><h2>Community updates</h2><p>Manipur · Public information</p><a class=btn href="https://voters.eci.gov.in/">Voter services</a></div>' +
-      postList(notices) +
-      "<br>" +
-      card(
-        "Community learning",
-        "<p>Explore Manipur history, geography and general knowledge.</p>" +
-          btn("go", "Open education portal", "Quiz", "primary", "Quiz"),
-      ) +
-      "<div class=foot>v3.1.1 · Komla Labs</div></div>";
-  }
-  paint();
-  try {
-    let res = await fetch("/api/ops", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: '{"type":"public"}',
-    });
-    if (res.ok) {
-      notices = (await res.json()).notices;
-      paint();
-    }
-  } catch {}
-}
 if (location.hash === "#Quiz")
   quiz({ root, esc, btn, ic, fmt, head, card, tag, notify, QRcode: QRCode });
-else if (location.hash === "#Home") publicPage();
-else render();
+else if (["#Ops","#Login"].includes(location.hash)){render();if(location.hash==="#Login")act("login")}
+else landing(root,esc,demo);
+window.addEventListener('hashchange',()=>location.reload());
 if ("serviceWorker" in navigator)
   navigator.serviceWorker.register("/sw.js").catch(() => {});

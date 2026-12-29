@@ -101,9 +101,9 @@ export function quiz({ root, esc, card, QRcode, notify }) {
     '<button class="' + c + '" data-q="' + a + '">' + esc(t) + "</button>";
   let shell = (s) =>
     (root.innerHTML =
-      '<div class="body reading"><div class="split heading"><h2>Manipur Quiz Club</h2><a href="/" class=btn>Operations</a></div>' +
+      '<div class="body reading"><div class="split heading"><h2>Manipur Quiz Club</h2><a href="/" class=btn>Home</a></div>' +
       s +
-      "<div class=foot>Education preview · Local profiles and scores only · v3.1.1</div></div>");
+      "<div class=foot>Education preview · Local profiles and scores only · v3.2.0</div></div>");
   const stamp = (n) => (n / 1000).toFixed(3) + " s",
     save = () => {
       localStorage.clubRanks = JSON.stringify(scores);
@@ -117,10 +117,10 @@ export function quiz({ root, esc, card, QRcode, notify }) {
         cfg.questions.length +
         " questions · " +
         cfg.minutes +
-        " minutes · Manipur & general knowledge</p>" +
+        " minutes · "+esc(cfg.audience||"Open to all")+"</p>" +
         b("join", "Play quiz", "hot") +
         "</div><div class=tabs>" +
-        b("studio", "Quiz studio") +
+        b("studio", "Quiz studio") + b("check","Roster check")+
         b("qr", "Show QR") +
         "</div>" +
         card(
@@ -227,6 +227,7 @@ export function quiz({ root, esc, card, QRcode, notify }) {
         ),
       );
     if (a === "start") {
+      if(cfg.audience&&cfg.audience!=='Open to all'&&!confirm("Audience: "+cfg.audience+". Confirm you are eligible."))return
       let alias = document.querySelector("#alias").value.trim();
       if (!alias) return notify("Enter a display name");
       localStorage.clubName = alias;
@@ -280,7 +281,17 @@ export function quiz({ root, esc, card, QRcode, notify }) {
             b("home", "Back"),
         ),
       );
-    if (a === "studio") {
+    if(a==='check'){
+shell(card('Opt-in roster check','<p>Local validation only. Export one contact per line from Excel as a CSV or TXT. Use only consenting participants. No registration or invitations are sent.</p><input id="roster" type="file" accept=".csv,.txt"><p id="summary"></p>'+b('home','Back')))
+document.querySelector('#roster').onchange=async e=>{
+let f=e.target.files[0],summary=document.querySelector('#summary')
+if(!f||f.size>8000000)return summary.textContent="Select up to 8 MB"
+let lines=(await f.text()).split(/\r?\n/).filter(s=>s.trim()),seen=new Set(),bad=0,dupes=0
+for(let v of lines){v=v.trim().toLowerCase();if(!/^[^,\s@]+@[^,\s@]+\.[^,\s@]+$/.test(v)){v=v.replace(/[ +()-]/g,'').replace(/^91(?=\d{10}$)/,'');if(!/^\d{10}$/.test(v)){bad++;continue}}if(seen.has(v))dupes++;seen.add(v)}
+summary.textContent=lines.length+' rows · '+seen.size+' unique · '+dupes+' duplicates · '+bad+' invalid'
+}
+}
+if (a === "studio") {
       let qs = structuredClone(cfg.questions);
       shell(
         card(
@@ -290,7 +301,7 @@ export function quiz({ root, esc, card, QRcode, notify }) {
             '"></label><label>Minutes<input type=number min=1 max=60 id=minutes value="' +
             cfg.minutes +
             '"></label><div class=tabs>' +
-            b("template", "Download JSON") +
+            '<label>Audience<select id=audience>'+['Open to all','Students','College students'].map(o=>'<option '+(cfg.audience===o?'selected':'')+'>'+o+'</option>').join('')+'</select></label>'+b("template", "Download JSON") +
             '<input type=file id=import accept=".json"></div><p>Import 10–50 rows of [question, correct answer, option, option, option, optional image]. All choices shuffle on play.</p><div id=ed></div><div class=tabs>' +
             b("add", "Add question") +
             b("publish", "Save & reset scores", "primary") +
@@ -403,7 +414,7 @@ export function quiz({ root, esc, card, QRcode, notify }) {
           localStorage.clubCfg = JSON.stringify({
             name,
             minutes,
-            questions: qs,
+            questions: qs,audience:document.querySelector("#audience").value,
           });
           scores = {};
           save();

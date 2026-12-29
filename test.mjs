@@ -44,3 +44,12 @@ test("only admin publishes; no credential in views", () => {
   assert.equal(d.notices.length, 1);
   assert.equal(view(d, a).staff[0].token, undefined);
 });
+test("agent schedules own visit and writes a note",()=>{
+let r=sample()
+apply(r,a,{type:'visit',agent:a.id,day:'2026-12-30',time:'09:00',site:'Office'})
+let v=r.visits.at(-1)
+assert.equal(v.status,'Scheduled')
+apply(r,a,{type:'note',visit:v.id,notes:'Ready'})
+assert.equal(v.log[0].text,'Ready')
+assert.throws(()=>apply(r,a,{type:'note',visit:'VIS-043',notes:'Test'}))
+})
