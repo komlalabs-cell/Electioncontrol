@@ -599,35 +599,17 @@ function drawMap() {
  tilesOK=true
  }))
  $("#map").insertAdjacentHTML("afterend",'<details><summary style="cursor:pointer;margin-top:12px">Open site coordinates in Maps</summary>'+points.map(v=>'<a class=entry target=_blank rel=noreferrer href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent((v.gps||v.coords).slice(0,2).join(','))+'">'+esc(v.site)+'</a>').join('')+'</details>')
-  let target = map;
-  setTimeout(() => {
-    if (target === map && !tilesOK) {
-      map.remove();
-      map = null;
-      let el = $("#map");
-      el.style.overflow = "auto";
-      el.style.padding = "12px";
-      el.innerHTML =
-        "<small>Map unavailable · Site list</small>" +
-        points
-          .map((v) =>
-            entry(
-              "visit",
-              v.id,
-              v.site,
-              (v.gps || v.coords).slice(0, 2).join(", ") +
-                " · " +
-                (v.start ? tm(v.start) : v.time),
-              "",
-              tag(v.status),
-            ),
-          )
-          .join("");
-    }
-  }, 5000);
+  const target=map
+  L.control.scale({imperial:false,maxWidth:85}).addTo(map)
+  let legend=L.control({position:'topright'})
+  legend.onAdd=()=>{let el=L.DomUtil.create('div','north');el.textContent='↑ N · Site positions';return el}
+  legend.addTo(map)
+  setTimeout(()=>{if(target===map&&!tilesOK){
+    legend.getContainer().textContent='↑ N · Pins only · Streets offline'
+  }},6000)
   map.fitBounds(
     points.map((v) => (v.gps || v.coords).slice(0, 2)),
-    { padding: [35, 35], maxZoom: 14 },
+    { padding: [45, 60], maxZoom: 14 },
   );
   points.forEach((v, i) =>
     L.marker((v.gps || v.coords).slice(0, 2), {
@@ -637,7 +619,7 @@ function drawMap() {
         html: String(i + 1),
       }),
     })
-      .bindTooltip(esc(v.site) + " · " + (v.start ? tm(v.start) : v.time))
+      .bindTooltip(esc(v.site.split(" ")[0]),{permanent:points.length<=6,direction:"bottom",offset:[0,14],className:"spot"})
       .on("click", () => detail(v.id))
       .addTo(map),
   );
@@ -1021,7 +1003,7 @@ function render() {
     btn("go", "Public portal", "Home", "plain", "Home") +
     "<br>" +
     btn("go", "Education quiz", "Quiz", "plain", "Quiz") +
-    "<br>V3.2.0 · Komla Labs</footer></aside><main><header><div class=row>" +
+    "<br>V3.2.1 · Komla Labs</footer></aside><main><header><div class=row>" +
     btn("menu", "", "Menu", "mobile") +
     "<strong class=desktop>Constituency Connect &nbsp; / &nbsp; " +
     page +
@@ -1046,7 +1028,7 @@ function render() {
     (secret
       ? "Private workspace · Refresh for latest records"
       : "Demo · Data stays in this browser · Use sample details only") +
-    " · v3.2.0</div></div></main><div class=bottom>" +
+    " · v3.2.1</div></div></main><div class=bottom>" +
     [
       "Overview",
       "Visits",

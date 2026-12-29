@@ -103,7 +103,7 @@ export function quiz({ root, esc, card, QRcode, notify }) {
     (root.innerHTML =
       '<div class="body reading"><div class="split heading"><h2>Manipur Quiz Club</h2><a href="/" class=btn>Home</a></div>' +
       s +
-      "<div class=foot>Education preview · Local profiles and scores only · v3.2.0</div></div>");
+      "<div class=foot>Education preview · Local profiles and scores only · v3.2.1</div></div>");
   const stamp = (n) => (n / 1000).toFixed(3) + " s",
     save = () => {
       localStorage.clubRanks = JSON.stringify(scores);

@@ -1,4 +1,4 @@
-const ver = "cc-3.2.0";
+const ver = "cc-3.2.1";
 self.oninstall = (e) =>
   e.waitUntil(
     caches
