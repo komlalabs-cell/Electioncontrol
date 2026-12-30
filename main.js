@@ -1006,7 +1006,7 @@ function render() {
     btn("go", "Public portal", "Home", "plain", "Home") +
     "<br>" +
     btn("go", "Education quiz", "Quiz", "plain", "Quiz") +
-    "<br>V3.3.0 · Komla Labs</footer></aside><main><header><div class=row>" +
+    "<br>V3.4.0 · Komla Labs</footer></aside><main><header><div class=row>" +
     btn("menu", "", "Menu", "mobile") +
     "<strong class=desktop>Constituency Connect &nbsp; / &nbsp; " +
     page +
@@ -1031,7 +1031,7 @@ function render() {
     (secret
       ? "Stackwire · " + (queue.length ? queue.length+' pending' : 'No pending uploads')
       : "Demo · Data stays in this browser · Use sample details only") +
-    " · v3.3.0</div></div></main><div class=bottom>" +
+    " · v3.4.0</div></div></main><div class=bottom>" +
     [
       "Overview",
       "Visits",
@@ -1285,11 +1285,11 @@ async function attachment(b) {
     throw Error("Select a non-empty file up to 3 MB");
   let mime = b.type.split(";")[0];
   if (
-    !/^(image\/(jpeg|webp|png)|audio\/(mp4|webm|ogg)|video\/(mp4|webm))$/.test(
+    !/^(image\/(jpeg|webp|png)|audio\/(mp4|webm|ogg))$/.test(
       mime,
     )
   )
-    throw Error("Use JPG, PNG, WebP, MP4 or WebM");
+    throw Error("Use JPG, PNG, WebP or supported audio");
   await save({ type: "file", chat: true, mime, id: uid() }, b);
 }
 async function openFile(id, source = false) {
@@ -1461,7 +1461,7 @@ async function act(a, id) {
           '"><p>Demo posts remain on this device.</p>',
       );
       break;
-    case "storage":popup("Evidence storage",'<p>'+(!secret?'Local demo · This browser only':d.drive?'Drive configured · check archive status below':'Private storage · Drive not configured')+'</p><p>Owner setup in Vercel → Settings → Environment Variables. Use GOOGLE_DRIVE_FOLDER_ID, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REFRESH_TOKEN. Redeploy after changes. Never paste credentials into a post.</p><p>Signed-in uploads go to private storage first. Drive receives stamped copies. Retry missing archives below.</p>'+d.files.filter(f=>!f.chat).map(f=>line(f.visit+" · "+f.kind,f.driveId?"Archived":"Not archived")+(d.drive&&!f.driveId?btn("archive","Archive now","RefreshCw","",f.id):"")).join(''));break
+    case "storage":popup("Evidence storage",'<p>'+(!secret?'Local demo · This browser only':'Private Vercel Blob · Evidence and camera originals')+'</p><p>Pending uploads stay on this device until sync completes. Use a trusted device.</p>');break
     case "menu":
       menu();
       break;
@@ -1487,7 +1487,7 @@ async function act(a, id) {
       note.textContent='Checking workspace…'
       modal.append(note)
       fetch('/api/status').then(r=>r.json()).then(s=>{
-        note.textContent=(s.version?'Stackwire '+s.version:'Stackwire unreachable')+' · '+(s.workspace?'Private workspace connected':s.project?'Owner setup pending':'Project setup pending')+' · '+(s.driveSettings?'Drive settings present':'Drive setup pending')
+        note.textContent=(s.version?'Stackwire '+s.version:'Stackwire unreachable')+' · '+(s.workspace?'Private workspace connected':s.project?'Owner setup pending':'Project setup pending')
       }).catch(()=>note.textContent='Connection unavailable')}
       break;
     case "logout":
@@ -1514,7 +1514,7 @@ async function act(a, id) {
       };
       go("Overview");
       break;
-    case "archive":await save({type:"archive",id});break
+
     case "sync":
       if(queue.length){modal.close();await drain();break}
       if (secret) d = (await request({ type: "sync" })).d;
@@ -1632,7 +1632,7 @@ async function act(a, id) {
     case "attach":
       popup(
         "Attach media",
-        '<p>Shared with the entire team. Maximum 3 MB.</p><input id=attach type=file accept="image/*,video/*,audio/*">',
+        '<p>Shared with the entire team. Maximum 3 MB.</p><input id=attach type=file accept="image/*,audio/*">',
       );
       break;
     case "advance":
@@ -1755,7 +1755,7 @@ function updates() {
   );
 }
 if (location.hash === "#Quiz")
-  quiz({ root, esc, btn, ic, fmt, head, card, tag, notify, QRcode: QRCode });
+  quiz({ media, root, esc, btn, ic, fmt, head, card, tag, notify, QRcode: QRCode });
 else if (["#Ops","#Login"].includes(location.hash)){render();if(location.hash==="#Login")act("login")}
 else landing(root,esc,demo);
 window.addEventListener('hashchange',()=>location.reload());

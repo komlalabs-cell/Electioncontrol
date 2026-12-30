@@ -1,3 +1,4 @@
+import {recordScore} from './scoring.js'
 import {onlineQuiz} from "./online.js"
 const questions = [
   ["What is the capital of Manipur?", "Imphal", "Aizawl", "Shillong", "Kohima"],
@@ -89,14 +90,15 @@ const shuffle = (arr) => {
   }
   return a;
 };
-export function quiz({ root, esc, card, QRcode, notify }) {
-  let cfg = JSON.parse(localStorage.clubCfg || "null") || {
+export async function quiz({ media, root, esc, card, QRcode, notify }) {
+  const draft=await media('quiz-draft-v34').catch(()=>null)||JSON.parse(localStorage.clubCfg||'null')
+  let cfg = draft || {
       name: "Sunday knowledge quiz",
       minutes: 5,
       questions,
     },
-    scores = JSON.parse(localStorage.clubRanks || "{}"),
-    run = JSON.parse(localStorage.clubRun || "null"),
+    scores = JSON.parse(localStorage.clubRanks34 || "{}"),
+    run = JSON.parse(localStorage.clubRun34 || "null"),
     timer;
   let b = (a, t, c = "") =>
     '<button class="' + c + '" data-q="' + a + '">' + esc(t) + "</button>";
@@ -104,11 +106,11 @@ export function quiz({ root, esc, card, QRcode, notify }) {
     (root.innerHTML =
       '<div class="body reading"><div class="split heading"><h2>Manipur Quiz Club</h2><a href="/" class=btn>Home</a></div>' +
       s +
-      "<div class=foot>Manipur Quiz Club · Practice scores stay on this device · v3.3.0</div></div>");
+      "<div class=foot>Manipur Quiz Club · Practice scores stay on this device · v3.4.0</div></div>");
   const stamp = (n) => (n / 1000).toFixed(3) + " s",
     save = () => {
-      localStorage.clubRanks = JSON.stringify(scores);
-      localStorage.clubRun = JSON.stringify(run);
+      localStorage.clubRanks34 = JSON.stringify(scores);
+      localStorage.clubRun34 = JSON.stringify(run);
     };
   function home() {
     shell(
@@ -124,11 +126,11 @@ export function quiz({ root, esc, card, QRcode, notify }) {
         b("studio", "Quiz studio") + b("check","Roster check")+
         b("qr", "Show QR") +
         "</div>" +
-        '<details><summary>Owner · Publish saved draft</summary><p>Save the quiz in Quiz studio first. Publishing starts a new open round.</p><label>Owner access key<input id=quizOwner type=password autocomplete=off></label>'+b('publishOnline','Publish online','primary')+'</details>'+
+        '<details><summary>Owner · Publish saved draft</summary><p>Save the quiz in Quiz studio first. Publishing starts a new open round. Quiz images will be public. Use PNG, JPEG or WebP up to 100 KB.</p><label>Owner access key<input id=quizOwner type=password autocomplete=off></label>'+b('publishOnline','Publish online','primary')+'</details>'+
         card(
           "Local leaderboard",
-          Object.values(scores)
-            .sort((a, b) => b.best - a.best || a.n - b.n || a.ms - b.ms)
+          Object.values(scores).filter(x=>x.bestAttempt)
+            .sort((a, b) => b.best - a.best || a.ms - b.ms || a.bestAttempt - b.bestAttempt)
             .map(
               (r, i) =>
                 "<div class=entry><strong>" +
@@ -185,8 +187,7 @@ export function quiz({ root, esc, card, QRcode, notify }) {
   function end() {
     clearInterval(timer);
     let r = scores[run.key];
-    r.ms += Math.min(cfg.minutes * 60000, Math.max(0, Date.now() - run.start));
-    r.best = Math.max(r.best, run.score);
+    recordScore(r,run.score,Math.min(cfg.minutes*60000, Math.max(0,Date.now()-run.start)));
     let score = run.score;
     run = null;
     save();
@@ -203,7 +204,7 @@ export function quiz({ root, esc, card, QRcode, notify }) {
           r.best +
           " · Attempts " +
           r.n +
-          " · Total " +
+          " · Best adjusted time " +
           stamp(r.ms) +
           "</p><div class=tabs>" +
           b("home", "Leaderboard", "primary") +
@@ -212,7 +213,7 @@ export function quiz({ root, esc, card, QRcode, notify }) {
       ),
     );
   }
-  const online=onlineQuiz({shell,esc,card,b,home,notify})
+  const online=onlineQuiz({shell,esc,card,b,home,notify,draft})
   root.onclick = async (e) => {
     let a = e.target.closest("[data-q]")?.dataset.q;
     if (!a || await online(a)) return;
@@ -223,7 +224,7 @@ export function quiz({ root, esc, card, QRcode, notify }) {
           "Choose a local profile",
           '<input id=alias maxlength=24 placeholder="Display name" value="' +
             esc(localStorage.clubName) +
-            '"><p>Highest score wins, then fewest attempts, then shortest cumulative time. Starting again adds an attempt even if you leave. The timer continues on reload.</p><div class=tabs>' +
+            '"><p>Highest score wins, then fastest adjusted time. Add 15% of the current time per previous attempt. Your best result is kept. Starting again adds an attempt even if you leave. The timer continues on reload.</p><div class=tabs>' +
             b("start", "Start timed quiz", "hot") +
             b("home", "Back") +
             "</div>",
@@ -404,7 +405,7 @@ if (a === "studio") {
           ed.lastChild.open = true;
         }
       };
-      document.querySelector("[data-q=publish]").onclick = () => {
+      document.querySelector("[data-q=publish]").onclick = async () => {
         let minutes = +document.querySelector("#minutes").value,
           name = document.querySelector("#name").value.trim();
         if (!valid(qs) || !name || !(minutes >= 1 && minutes <= 60))
@@ -414,12 +415,12 @@ if (a === "studio") {
         if (!confirm("Replace this local quiz and clear previous results?"))
           return;
         try {
-          localStorage.clubCfg = JSON.stringify({
+          await media('quiz-draft-v34',{
             name,
             minutes,
             questions: qs,audience:document.querySelector("#audience").value,
           });
-          scores = {};
+          localStorage.removeItem("clubCfg");run=null; scores = {};
           save();
           location.reload();
         } catch {

@@ -1,11 +1,21 @@
-import {configured,ensureStore,readRecord,writeRecord} from "../stackwire.js";
-import {archive,ready} from "../drive.js";
+import {configured,ensureStore,relay,readWorkspace,commitWorkspace} from "../stackwire.js";
+
 import { put, get } from "@vercel/blob";
 import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import { empty, apply, view } from "../model.js";
 const digest = (x) => createHash("sha256").update(x).digest();
 const path = "operations/v1.json";
-export default async function handler(req, res) {
+// Queue local writers. Cross-instance collisions are detected by Stackwire's
+// unique operation sequence and retried against the newly committed state.
+let writes=Promise.resolve()
+export default function handler(req,res){
+  const run=()=>relay(req,()=>operations(req,res))
+  if(['public','sync','read'].includes(req.body?.type))return run()
+  const job=writes.then(run)
+  writes=job.catch(()=>{})
+  return job
+}
+async function operations(req, res, retry=0) {
   res.setHeader("Cache-Control", "private, no-store");
   let fail = (s, error) => res.status(s).json({ error });
   if (req.method !== "POST") return fail(405, "POST only");
@@ -19,7 +29,7 @@ export default async function handler(req, res) {
   if (req.body?.type === "public") {
     try {
       await ensureStore()
-      let state=(await readRecord("workspace"))?.value||{};let entries=state.notices;
+      let state=(await readWorkspace())?.value||{};let entries=state.notices;
       return res.json({ notices: entries || [], profile:state.profile });
     } catch {
       return fail(503, "Not available");
@@ -33,12 +43,12 @@ export default async function handler(req, res) {
     const xbody=req.body
     if(!xbody || typeof xbody.type!=="string")return fail(400,"Invalid action")
     await ensureStore(owner && xbody.type==="signin")
-    const obj=await readRecord("workspace")
+    const obj=await readWorkspace()
     if(!obj){
       if(!owner || xbody.type!=="signin")return fail(403,"Owner must sign in first")
       if(await get(path,{access:"private",useCache:false}))return fail(409,"Existing Blob workspace detected. Migrate before switching.")
     }
-    let d=obj?.value||empty()
+    let d=structuredClone(obj?.value||empty())
     let u = owner
       ? { id: "Admin", role: "Admin", name: "Owner" }
       : d.staff.find(
@@ -62,15 +72,9 @@ export default async function handler(req, res) {
     if(x.type==='signin'&&u.role==='Candidate')x.type='sync'
     if(!owner&&["rotate","staff","toggle"].includes(x.type))return fail(403,"Owner only")
     if(x.op&&d.audit.some(z=>z.op===x.op&&z.by===u.id))x.type='sync'
-    if(x.type==='archive'){
-      let file=d.files.find(f=>f.id===x.id&&!f.chat)
-      if(!owner||!file||file.driveId||!ready())return fail(400,'Check Drive settings or archive status')
-      let blob=await get('media/'+x.id,{access:'private',useCache:false})
-      file.driveId=await archive(file,Buffer.from(await new Response(blob.stream).arrayBuffer()))
-    }
     if (x.type !== "sync") {
       try {
-        if(x.type!=="archive")apply(d,u,x);
+        apply(d,u,x);
       } catch (e) {
         return fail(400, e.message);
       }
@@ -84,7 +88,7 @@ export default async function handler(req, res) {
       }
       if (x.type === "file") {
         if (
-          !/^(image\/(jpeg|webp|png)|audio\/(mp4|webm|ogg)|video\/(mp4|webm))$/.test(
+          !/^(image\/(jpeg|webp|png)|audio\/(mp4|webm|ogg))$/.test(
             x.mime,
           )
         )
@@ -109,12 +113,16 @@ export default async function handler(req, res) {
           contentType: x.mime,
           addRandomSuffix: false,
         });
-        if(!x.chat&&ready())try{d.files[0].driveId=await archive(d.files[0],body)}catch{d.files[0].driveId=null}
       }
-      await writeRecord("workspace",obj,d)
+      try{await commitWorkspace(obj,d)}
+      catch(e){
+        if(e.status!==409||retry>=3)throw e
+        await new Promise(resolve=>setTimeout(resolve,30+Math.random()*120*(retry+1)))
+        return operations(req,res,retry+1)
+      }
     }
     return res.json({
-      d: {...view(d,u),drive:owner&&ready()},
+      d: view(d,u),
       user: { id: u.id, name: u.name, role: u.role,owner },
       code,
     });

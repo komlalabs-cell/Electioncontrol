@@ -53,3 +53,20 @@ apply(r,a,{type:'note',visit:v.id,notes:'Ready'})
 assert.equal(v.log[0].text,'Ready')
 assert.throws(()=>apply(r,a,{type:'note',visit:'VIS-043',notes:'Test'}))
 })
+import {recordScore,rank} from './scoring.js'
+test('retry only improves a result when its penalty is overcome',()=>{
+ const p={n:1,alias:'A'}
+ recordScore(p,10,5300)
+ const original=rank(p)
+ p.n=2
+ assert.equal(recordScore(p,10,5000),5750)
+ assert.equal(rank(p),original)
+ p.n=3
+ assert.equal(recordScore(p,10,4000),5200)
+ assert(rank(p)<original)
+ p.n=4
+ recordScore(p,9,100)
+ assert.equal(p.bestAttempt,3)
+ recordScore(p,11,9000)
+ assert.equal(p.best,11)
+})

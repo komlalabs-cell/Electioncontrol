@@ -1,4 +1,4 @@
-# Constituency Connect · v3.3.0
+# Constituency Connect · v3.4.0
 
 Komla Labs field reporting and education quiz pilot. Use synthetic data until live acceptance, security, retention and capacity reviews are complete. Public home at /, local staff demo at /#Ops, private sign-in at /#Login and quiz at /#Quiz. The demo never syncs.
 
@@ -17,30 +17,27 @@ Komla Labs field reporting and education quiz pilot. Use synthetic data until li
 
 In [Resend](https://resend.com/domains) verify a sending domain and create a sending API key. Under **stackwire-api** in [Vercel](https://vercel.com/komlalabs-1740s-projects/stackwire-api/settings/environment-variables) set RESEND_API_KEY and RESEND_FROM_EMAIL (a sender on that domain) if missing. Check for project-specific overrides and other tenants before changing shared defaults. Redeploy stackwire-api. In Stackwire authentication enable email OTP with Resend for the pilot project. Disable development delivery for real tests.
 
-At [Quiz](https://electioncontrol.vercel.app/#Quiz) use Quiz studio, select Open to all, save 10–50 questions, then expand Owner · Publish saved draft. Enter the owner key and publish. Publishing replaces the current round. Verify a code in a controlled inbox, play and check a second browser. Ranking uses best correct count, fewer attempts, then cumulative server time including network delays. Starting a retry takes the previous entry off the board until submission. An expired attempt costs the full time allowance. Only the top 50 aliases are shown. Email verification does not establish age, residence or unique voter identity. Practice, roster checks and draft editing remain local. No prize payouts are automated.
+At [Quiz](https://electioncontrol.vercel.app/#Quiz) use Quiz studio, select Open to all, save 10–50 questions, then expand Owner · Publish saved draft. Enter the owner key and publish. Publishing replaces the current round. Verify a code in a controlled inbox, play and check a second browser. New rounds rank by correct answers, then lowest adjusted time, then earliest winning attempt number. The adjusted time is the server elapsed time in milliseconds multiplied by 1 + 0.15 × (attempt number − 1), rounded to the nearest millisecond. The best result remains visible when a player retries. A timed-out run counts as an attempt without replacing the best result. Network and server delays are included. Previously published rounds retain their old rules. Practice uses a separate local scoreboard. Email verification does not establish age or residence.
 
-## 3. Optional restricted Drive archive
+## 3. Storage
 
-1. In [Google Cloud](https://console.cloud.google.com/) create or select a dedicated project. Enable Google Drive API. Configure Google Auth Platform branding, audience and data access. Add the Drive owner as a test user for external testing. Request only https://www.googleapis.com/auth/drive.file.
-2. Create an OAuth client of type Web application. Set the authorized redirect URI to https://developers.google.com/oauthplayground exactly. Save its ID and secret.
-3. In [OAuth Playground](https://developers.google.com/oauthplayground/) use the settings gear, select your own OAuth credentials and offline access, and enter the client ID and secret. Authorize the drive.file scope as the folder owner. Exchange the authorization code for tokens. Save the refresh token privately. If absent, request consent again. External testing tokens may expire quickly. Finish the appropriate production consent configuration before relying on archiving.
-4. In Playground Step 3 use POST to https://www.googleapis.com/drive/v3/files with Content-Type application/json and this request body to create a private app-accessible folder.
+Google Drive is excluded. Attach a private Vercel Blob store. Private agent photos, camera originals and audio use the media prefix. Quiz artwork is uploaded separately at publication and served through a cacheable public route in a different prefix. Only publish artwork intended for public viewing. Use JPEG, PNG or WebP up to 100 KB per illustration and export vector art to one of these formats. Quiz drafts use IndexedDB. Never clear site data with pending uploads.
 
-```json
-{"name":"Election Evidence","mimeType":"application/vnd.google-apps.folder"}
-```
-
-5. In **electioncontrol** Production add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN and GOOGLE_DRIVE_FOLDER_ID (the returned id, not the URL). Redeploy and sign in again.
-6. Capture a synthetic site photo and verify a stamped copy in the private folder. Check the Evidence screen for pending archives and retry as owner. Originals stay in private Blob. Non-chat visit attachments are eligible for Drive. Chat files stay in Blob. One folder is used, with agent and visit identifiers in filenames. No per-agent folders or background Drive retry worker. Check for orphaned uploads after conflicts.
+Staff changes append revision-ordered records to cc_records_v1. The old workspace record stays intact as a baseline. Concurrent writers use unique sequence numbers, bounded retries and local offline replay. Once journal writes begin, an older deployment will not see them. Do not roll back to a legacy writer without a migration. Snapshots in server memory are disposable. A cold worker rebuilds state by replaying committed updates. Plan compaction, retention and response pagination before high-volume long-term use.
 
 ## 4. Verify and operate
 
-[Status](https://electioncontrol.vercel.app/api/status) reports the Stackwire health version. Project checks the service-only policy after provisioning. Workspace also checks presence of owner and Blob settings. Drive settings indicates presence only. Verify real writes, code delivery and Drive files separately.
+[Status](https://electioncontrol.vercel.app/api/status) reports the application release and backend version. Project checks service-only access after provisioning. Workspace checks required settings. Verify a real sign-in and a private upload separately.
 
-On a trusted test device sign in online, disconnect, schedule a visit and reconnect. Verify the queue clears and the active dashboard updates within a polling interval (20 seconds plus network time). Queued operations are stored unencrypted in IndexedDB. Keep the session open or reopen and sign in as the same account. Server rejections need review. Never clear site data while pending. No closed-app sync guarantee. GPS and timestamps are device claims. The team channel is shared. Finance entries only record payments.
+Use two trusted browsers with synthetic staff. Schedule a visit while offline, reconnect and check that the queue clears. A visible candidate dashboard refreshes every 20 seconds when idle. Queued data is unencrypted in IndexedDB. Reopen and sign in with the same account to resume. Camera and GPS values are device claims. Staff chat is shared. Finance entries record expenses without transferring money.
 
-This pilot uses a revision-checked compressed operations record (950,000 base64 characters maximum) and separate quiz player records. Media limit 3 MB per request with additional encoding limits. Before large-scale use split operations into transactional tables, load test, review provider quotas and rate limits, verify backups and restores, and establish appropriate privacy and eligibility controls. Do not upload voter rolls or identity documents to this pilot.
+## Reproducible checks
 
-## Development
+Run npm ci, npm test and npm run build. For the isolated integration and load checks use Node 24 with a built Stackwire v0.9.6 checkout at ../stackwire. No production credentials are required.
 
-Run npm ci, npm test and npm run build. For integration testing use Node 24 and a built Stackwire v0.9.5 checkout alongside this repository at ../stackwire. Run `env -i PATH="$PATH" HOME="$HOME" NODE_ENV=test node integration.mjs` from a clean checkout. It uses an isolated in-memory API, test inbox and simulated Blob and Drive. No live keys required.
+```sh
+env -i PATH="$PATH" HOME="$HOME" NODE_ENV=test node integration.mjs
+env -i PATH="$PATH" HOME="$HOME" NODE_ENV=test node load-test.mjs
+```
+
+The integration test exercises test-inbox OTP, roles, quiz, uploads with a Blob double, 100 agents, expenses and journal replay. The load test bulk-seeds 50,000 synthetic users and sessions in PGlite and computes 150,000 attempt outcomes for 50,000 ranked rows. It starts 1,000 concurrent calls then submits 1,000 completed runs through the local handlers and Fastify injection. It checks the top 50 before and after, plus total row count. It does not benchmark Vercel, hosted PostgreSQL, real email delivery or file transfer. In-memory tests bypass the production IP throttle. Use authorised staging tests and a recovery rehearsal before public launch.
