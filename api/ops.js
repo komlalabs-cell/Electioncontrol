@@ -1,3 +1,4 @@
+import {configured,ensureStore,readRecord,writeRecord} from "../stackwire.js";
 import {archive,ready} from "../drive.js";
 import { put, get } from "@vercel/blob";
 import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
@@ -8,6 +9,7 @@ export default async function handler(req, res) {
   res.setHeader("Cache-Control", "private, no-store");
   let fail = (s, error) => res.status(s).json({ error });
   if (req.method !== "POST") return fail(405, "POST only");
+  if(!configured())return fail(503,"Stackwire connection pending. Private workspace unavailable.");
   let key = process.env.OPERATIONS_OWNER_KEY;
   if (!key || key.length < 32 || !process.env.BLOB_READ_WRITE_TOKEN)
     return fail(
@@ -16,8 +18,8 @@ export default async function handler(req, res) {
     );
   if (req.body?.type === "public") {
     try {
-      let b = await get(path, { access: "private", useCache: false });
-      let state=b?await new Response(b.stream).json():{};let entries=state.notices;
+      await ensureStore()
+      let state=(await readRecord("workspace"))?.value||{};let entries=state.notices;
       return res.json({ notices: entries || [], profile:state.profile });
     } catch {
       return fail(503, "Not available");
@@ -28,8 +30,15 @@ export default async function handler(req, res) {
   let secret = auth.slice(7),
     owner = timingSafeEqual(digest(key), digest(secret));
   try {
-    let obj = await get(path, { access: "private", useCache: false });
-    let d = obj ? await new Response(obj.stream).json() : empty();
+    const xbody=req.body
+    if(!xbody || typeof xbody.type!=="string")return fail(400,"Invalid action")
+    await ensureStore(owner && xbody.type==="signin")
+    const obj=await readRecord("workspace")
+    if(!obj){
+      if(!owner || xbody.type!=="signin")return fail(403,"Owner must sign in first")
+      if(await get(path,{access:"private",useCache:false}))return fail(409,"Existing Blob workspace detected. Migrate before switching.")
+    }
+    let d=obj?.value||empty()
     let u = owner
       ? { id: "Admin", role: "Admin", name: "Owner" }
       : d.staff.find(
@@ -51,6 +60,7 @@ export default async function handler(req, res) {
     }
     if(x.type==='signin'&&!owner&&x.contact&&u.contact.toLowerCase()!==x.contact.trim().toLowerCase())return fail(401,'Contact mismatch')
     if(x.type==='signin'&&u.role==='Candidate')x.type='sync'
+    if(!owner&&["rotate","staff","toggle"].includes(x.type))return fail(403,"Owner only")
     if(x.op&&d.audit.some(z=>z.op===x.op&&z.by===u.id))x.type='sync'
     if(x.type==='archive'){
       let file=d.files.find(f=>f.id===x.id&&!f.chat)
@@ -83,7 +93,7 @@ export default async function handler(req, res) {
         async function storeOnce(k,bytes,opts){
           try{await put(k,bytes,opts)}catch(e){let old=await get(k,{access:'private',useCache:false});if(!old||!digest(bytes).equals(digest(Buffer.from(await new Response(old.stream).arrayBuffer()))))throw e}
         }
-        if (body.length > 3000000) return fail(413, "Maximum 3 MB");
+        if (!body.length || body.length > 3000000 || (x.original && (typeof x.original!=="string" || x.original.length+x.data.length>4200000))) return fail(413, "Maximum 3 MB");
         if (x.original)
           await storeOnce(
             "media/" + x.id + "-source",
@@ -101,21 +111,17 @@ export default async function handler(req, res) {
         });
         if(!x.chat&&ready())try{d.files[0].driveId=await archive(d.files[0],body)}catch{d.files[0].driveId=null}
       }
-      await put(path, JSON.stringify(d), {
-        access: "private",
-        contentType: "application/json",
-        addRandomSuffix: false,
-        ...(obj ? { ifMatch: obj.blob.etag } : {}),
-      });
+      await writeRecord("workspace",obj,d)
     }
     return res.json({
       d: {...view(d,u),drive:owner&&ready()},
-      user: { id: u.id, name: u.name, role: u.role },
+      user: { id: u.id, name: u.name, role: u.role,owner },
       code,
     });
   } catch (e) {
+    if(e.safe)return fail(e.status,e.message)
     return fail(
-      409,
+      503,
       "Storage unavailable or changed. Refresh before retrying.",
     );
   }

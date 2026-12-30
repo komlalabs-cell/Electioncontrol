@@ -1,3 +1,4 @@
+import {onlineQuiz} from "./online.js"
 const questions = [
   ["What is the capital of Manipur?", "Imphal", "Aizawl", "Shillong", "Kohima"],
   [
@@ -103,7 +104,7 @@ export function quiz({ root, esc, card, QRcode, notify }) {
     (root.innerHTML =
       '<div class="body reading"><div class="split heading"><h2>Manipur Quiz Club</h2><a href="/" class=btn>Home</a></div>' +
       s +
-      "<div class=foot>Education preview · Local profiles and scores only · v3.2.1</div></div>");
+      "<div class=foot>Manipur Quiz Club · Practice scores stay on this device · v3.3.0</div></div>");
   const stamp = (n) => (n / 1000).toFixed(3) + " s",
     save = () => {
       localStorage.clubRanks = JSON.stringify(scores);
@@ -118,11 +119,12 @@ export function quiz({ root, esc, card, QRcode, notify }) {
         " questions · " +
         cfg.minutes +
         " minutes · "+esc(cfg.audience||"Open to all")+"</p>" +
-        b("join", "Play quiz", "hot") +
+        b("online","Online quiz & leaderboard","hot")+b("join", "Local practice") +
         "</div><div class=tabs>" +
         b("studio", "Quiz studio") + b("check","Roster check")+
         b("qr", "Show QR") +
         "</div>" +
+        '<details><summary>Owner · Publish saved draft</summary><p>Save the quiz in Quiz studio first. Publishing starts a new open round.</p><label>Owner access key<input id=quizOwner type=password autocomplete=off></label>'+b('publishOnline','Publish online','primary')+'</details>'+
         card(
           "Local leaderboard",
           Object.values(scores)
@@ -210,9 +212,10 @@ export function quiz({ root, esc, card, QRcode, notify }) {
       ),
     );
   }
+  const online=onlineQuiz({shell,esc,card,b,home,notify})
   root.onclick = async (e) => {
     let a = e.target.closest("[data-q]")?.dataset.q;
-    if (!a) return;
+    if (!a || await online(a)) return;
     if (a === "home") home();
     if (a === "join")
       shell(
@@ -277,7 +280,7 @@ export function quiz({ root, esc, card, QRcode, notify }) {
           "Scan to play",
           '<img style="object-fit:contain" src="' +
             (await QRcode.toDataURL(location.href)) +
-            '"><p>Opens the demo on another device. Local changes do not transfer.</p>' +
+            '"><p>Open this link to join the online quiz. Practice results stay on each device.</p>' +
             b("home", "Back"),
         ),
       );

@@ -196,7 +196,7 @@ export function apply(d, u, x) {
       d.notices = (d.notices || []).filter((z) => z.id !== id);
       break;
     case "staff":
-      check(a && roles.includes(x.role) && x.role !== "Admin");
+      check(a && roles.includes(x.role));
       check(
         !d.staff.some(
           (z) =>

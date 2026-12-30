@@ -302,7 +302,8 @@ function error(e) {
     modal.scrollTop = modal.scrollHeight;
   } else notify(e.message);
 }
-const admin = () => u.role === "Admin",
+const owner = () => secret ? u.owner===true : u.role==="Admin",
+  admin = () => u.role === "Admin",
   sup = () => admin() || u.role === "Supervisor",
   fin = () => admin() || u.role === "Accountant",
   agent = () => u.role === "Agent",
@@ -319,8 +320,9 @@ async function media(id, b) {
     .objectStore("files");
   return new Promise((ok, no) => {
     let r = b ? s.put(b, id) : s.get(id);
-    r.onsuccess = () => ok(r.result);
-    r.onerror = () => no(r.error);
+    s.transaction.oncomplete=()=>ok(r.result)
+    s.transaction.onabort=()=>no(s.transaction.error||Error('Local storage unavailable'))
+    r.onerror=()=>no(r.error)
   });
 }
 const dataURL = (b) =>
@@ -339,10 +341,11 @@ async function request(x, key = secret) {
     },
     body: JSON.stringify(x),
   });
-  if (!r.ok)
-    throw Error(
-      (await r.json().catch(() => ({}))).error || "Server unavailable",
-    );
+  if (!r.ok){
+    const msg=(await r.json().catch(()=>({}))).error || "Server unavailable"
+    if([409,429,502,503,504].includes(r.status))throw new TypeError(msg)
+    throw Error(msg)
+  }
   return x.type === "read" ? r.blob() : r.json();
 }
 let queue=[],queueId="",sending=false
@@ -352,7 +355,7 @@ async function drain(){
  try{
  while(queue.length){
  let op=queue[0],r=await request(op)
- queue.shift();await media(queueId,queue)
+ await media(queueId,queue.slice(1));queue.shift()
  d=r.d
  }
  if(!modal.open&&!document.querySelector('form input:focus,form textarea:focus'))render()
@@ -360,8 +363,8 @@ async function drain(){
  finally{sending=false}
 }
 window.addEventListener("online",drain)
-setInterval(async()=>{if(!secret||document.hidden||queue.length||sending||pending||modal.open||!["Overview","Calendar","Visits"].includes(page))return
-try{let r=await request({type:"sync"});if(!pending&&!modal.open&&!queue.length&&["Overview","Calendar","Visits"].includes(page)&&JSON.stringify(r.d)!==JSON.stringify(d)){d=r.d;render()}}catch{}},60000)
+setInterval(async()=>{if(!secret||document.hidden||queue.length||sending||pending||modal.open||!["Overview","Calendar","Visits","Messages","Finance","Evidence","Reports","Team"].includes(page))return
+try{let r=await request({type:"sync"});if(secret&&!document.querySelector("input:focus,textarea:focus")&&!pending&&!modal.open&&!queue.length&&["Overview","Calendar","Visits","Messages","Finance","Evidence","Reports","Team"].includes(page)&&JSON.stringify(r.d)!==JSON.stringify(d)){d=r.d;render()}}catch{}},20000)
 setInterval(()=>{if(queue.length)drain()},30000)
 async function save(x, b) {
   if (pending||sending) throw Error("Please wait for the previous change");
@@ -832,9 +835,9 @@ function team() {
     head(
       "Team & access",
       "Manage the staff roster and view individual assignments.",
-      admin() ? btn("staff", "Create staff", "Plus", "hot") : "",
+      owner() ? btn("staff", "Create staff", "Plus", "hot") : "",
     ) +
-    tabs(roles.slice(1)) +
+    tabs(roles) +
     "<div class=tiles>" +
     d.staff
       .filter((z) => !filter || z.role === filter)
@@ -851,7 +854,7 @@ function team() {
               d.visits.filter((v) => v.agent === z.id).length,
             ) +
             "<div class=actions>" +
-            (admin()
+            (owner()
               ? btn(
                   "toggle",
                   z.active ? "Suspend" : "Reactivate",
@@ -1003,7 +1006,7 @@ function render() {
     btn("go", "Public portal", "Home", "plain", "Home") +
     "<br>" +
     btn("go", "Education quiz", "Quiz", "plain", "Quiz") +
-    "<br>V3.2.1 · Komla Labs</footer></aside><main><header><div class=row>" +
+    "<br>V3.3.0 · Komla Labs</footer></aside><main><header><div class=row>" +
     btn("menu", "", "Menu", "mobile") +
     "<strong class=desktop>Constituency Connect &nbsp; / &nbsp; " +
     page +
@@ -1026,9 +1029,9 @@ function render() {
     }[page]() +
     "<div class=foot>" +
     (secret
-      ? "Private workspace · Refresh for latest records"
+      ? "Stackwire · " + (queue.length ? queue.length+' pending' : 'No pending uploads')
       : "Demo · Data stays in this browser · Use sample details only") +
-    " · v3.2.1</div></div></main><div class=bottom>" +
+    " · v3.3.0</div></div></main><div class=bottom>" +
     [
       "Overview",
       "Visits",
@@ -1479,6 +1482,13 @@ async function act(a, id) {
           "<p>Session ends on reload. Activity and sign-in times are logged. Location only with permission.</p><a href=/#Ops>Explore local demo</a>",
         "Sign in",
       );
+      {const note=document.createElement('p')
+      note.className='notice'
+      note.textContent='Checking workspace…'
+      modal.append(note)
+      fetch('/api/status').then(r=>r.json()).then(s=>{
+        note.textContent=(s.version?'Stackwire '+s.version:'Stackwire unreachable')+' · '+(s.workspace?'Private workspace connected':s.project?'Owner setup pending':'Project setup pending')+' · '+(s.driveSettings?'Drive settings present':'Drive setup pending')
+      }).catch(()=>note.textContent='Connection unavailable')}
       break;
     case "logout":
       location.reload();
@@ -1531,7 +1541,7 @@ async function act(a, id) {
         "staff",
         field("Full name", "name") +
           field("Phone or email", "contact") +
-          pick("Role", "role", roles.slice(1), "Agent") +
+          pick("Role", "role", roles, "Agent") +
           field("Locality / team", "area") +
           "<small>" +
           (secret
@@ -1689,6 +1699,7 @@ document.addEventListener("submit", async (e) => {
       u = r.user;
       d = r.d;
       queueId='pending-v1-'+u.id;queue=await media(queueId)||[]
+      modal.close()
       go("Overview");drain();
       return;
     }
